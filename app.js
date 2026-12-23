@@ -5,12 +5,12 @@ const T = {
   he: { title: 'חידון יישובי ישראל', mode: 'מצב', pin: 'סימון', hard: 'סימון (קשה)', type: 'הקלדה', learn: 'לימוד',
     regions: 'אזורים', kinds: 'סוגי יישובים', all: 'הכל', none: 'כלום', showNames: 'הצג את כל השמות', start: 'התחל',
     skip: 'דלג', submit: 'שלח', clickOn: 'לחץ על', typeName: 'הקלד את שם היישוב המסומן', welldone: 'כל הכבוד! התוצאה שלך:',
-    score: 'ציון', time: 'זמן', game: 'חידון', date: 'תאריך', again: 'שחק שוב', review: 'חזרה על הטעויות', menu: 'תפריט',
+    score: 'ציון', time: 'זמן', game: 'חידון', date: 'תאריך', again: 'שחק שוב', review: 'חזרה על הטעויות', menu: 'תפריט', borderNote: 'קו מקווקו: גבול לא רשמי מ-OpenStreetMap (יהודה ושומרון)',
     questions: 'שאלות', best: 'שיא', other: 'English', allIsrael: 'כל הארץ', explore: 'רחף מעל נקודה כדי לראות את שמה' },
   en: { title: 'Israel Localities Quiz', mode: 'Mode', pin: 'Pin', hard: 'Pin (Hard)', type: 'Type', learn: 'Learn',
     regions: 'Regions', kinds: 'Settlement kinds', all: 'All', none: 'None', showNames: 'Show all names', start: 'Start',
     skip: 'Skip', submit: 'Submit', clickOn: 'Click on', typeName: 'Type the name of the marked locality', welldone: 'Well done! Your score:',
-    score: 'Score', time: 'Time', game: 'Game', date: 'Date', again: 'Play again', review: 'Review', menu: 'Menu',
+    score: 'Score', time: 'Time', game: 'Game', date: 'Date', again: 'Play again', review: 'Review', menu: 'Menu', borderNote: 'Dashed line: unofficial border from OpenStreetMap (Judea & Samaria)',
     questions: 'questions', best: 'Best', other: 'עברית', allIsrael: 'All of Israel', explore: 'Hover over a dot to see its name' },
 };
 const KINDS = [
@@ -151,7 +151,7 @@ function paint() {
     return 'm' + Math.min(m, 3);
   };
   dotSel.attr('class', stateOf);
-  areaSel.attr('class', a => stateOf(byId.get(a.id)));
+  areaSel.attr('class', a => stateOf(byId.get(a.id)) + (a.properties.osm ? ' osm' : ''));
   // stacking: greyed-out dots at the bottom, then plain, then answered / target
   dotSel.filter(function () { return !this.classList.contains('off'); }).raise();
   dotSel.filter(function () { return this.classList.length && !this.classList.contains('off'); }).raise();
@@ -290,6 +290,7 @@ function toMenu() {
   clearInterval(timerId);
   quiz = null; reviewing = false;
   $('hud').hidden = true; $('end').hidden = true; $('typebox').hidden = true; $('menu').hidden = false;
+  svg.call(zoom.transform, d3.zoomIdentity);
   layout(); refresh();
 }
 

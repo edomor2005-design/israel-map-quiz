@@ -3,6 +3,7 @@
 Run: .venv/Scripts/python build_data.py
 Sources: CBS bycode2025.xlsx, geoBoundaries ISR ADM1 (© OpenStreetMap contributors, ODbL),
 Ministry of Transport accid_muni.zip (locality borders, data.gov.il accidents_municipal; download it in a browser),
+raw/osm_js.json (unofficial Judea & Samaria borders, OpenStreetMap, ODbL; Overpass query in osm_js.overpassql),
 Natural Earth 10m countries / disputed areas / lakes (public domain).
 """
 import json
@@ -11,13 +12,14 @@ import openpyxl
 import shapefile
 import shapely
 from pyproj import Transformer
-from shapely.geometry import shape, mapping, box, Point, MultiPolygon
+from shapely.geometry import shape, mapping, box, Point, MultiPolygon, Polygon, LineString
 from shapely.geometry.polygon import orient
-from shapely.ops import unary_union
+from shapely.ops import unary_union, polygonize
 
 BBOX = box(22, 24, 48, 39)          # lon/lat window drawn on the map
 SIMPLIFY = 0.002                              # degrees (~200 m); outlines only
 itm = Transformer.from_crs(2039, 4326, always_xy=True)
+to_itm = Transformer.from_crs(4326, 2039, always_xy=True)
 
 # district code -> (id, Hebrew, English)
 DISTRICTS = {1: ("jer", "ירושלים", "Jerusalem"), 2: ("north", "הצפון", "North"),
@@ -129,13 +131,66 @@ def build_areas(locs):
     for c, g in zip(codes, shapely.coverage_simplify(geoms, 40)):   # 40 m; shared borders stay shared
         if c in ids:
             parts.setdefault(c, []).append(g)
+    official = set(parts)
+    parts.update({c: [g] for c, g in osm_areas(locs, official).items()})
     out = []
-    for c, gs in parts.items():
+    # biggest first, so a small place inside a bigger one stays on top and clickable
+    for c, gs in sorted(parts.items(), key=lambda x: -sum(g.area for g in x[1])):
         g = shapely.transform(unary_union(gs), lambda x, y: itm.transform(x, y), interleaved=False)
         polys = [orient(p, -1.0) for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon"]
         ring = lambda r: [[round(x, 4), round(y, 4)] for x, y in r.coords]
-        out.append({"type": "Feature", "id": c, "geometry": {"type": "MultiPolygon", "coordinates":
+        out.append({"type": "Feature", "id": c, "properties": {} if c in official else {"osm": 1}, "geometry": {"type": "MultiPolygon", "coordinates":
                     [[ring(p.exterior), *map(ring, p.interiors)] for p in polys]}})
+    return out
+
+
+# CBS name -> OpenStreetMap name, where they differ
+OSM_NAMES = {"אספר": ["מיצד"], "גבעות הרואה": ["גבעת הראל"], "חגי": ["בית חגי"], "טנא": ["טנא עומרים"],
+             "ענב": ["עינב"], "קדר": ["קידר"], "שער שומרון": ["שערי תקוה", "עץ אפרים"]}
+
+
+def heb(s):
+    """Hebrew letters only, with doubled yod/vav folded, so spelling variants match."""
+    return re.sub("[^א-ת]", "", s or "").replace("יי", "י").replace("וו", "ו")
+
+
+def osm_geom(e):
+    def rings(role):
+        ways = [LineString([(p["lon"], p["lat"]) for p in m["geometry"]]) for m in e["members"]
+                if m["type"] == "way" and len(m.get("geometry") or []) > 1 and (m.get("role") or "outer") == role]
+        return unary_union(list(polygonize(unary_union(ways)))) if ways else Polygon()
+    if e["type"] == "way":
+        pts = [(p["lon"], p["lat"]) for p in e["geometry"]]
+        g = Polygon(pts) if len(pts) > 3 and pts[0] == pts[-1] else Polygon()
+    else:
+        g = rings("outer").difference(rings("inner"))
+    return shapely.transform(shapely.make_valid(g), to_itm.transform, interleaved=False)
+
+
+def osm_areas(locs, have):
+    """Unofficial OpenStreetMap shapes for places without an official border (Judea & Samaria).
+    Prefers the municipal boundary; otherwise the mapped built-up area."""
+    shapes = []
+    for e in json.load(open("raw/osm_js.json", encoding="utf-8"))["elements"]:
+        t = e["tags"]
+        rank = 0 if t.get("boundary") == "administrative" else 1 if t.get("place") or t.get("landuse") or t.get("boundary") == "place" else None
+        names = {heb(n) for k in ("name", "name:he", "alt_name", "alt_name:he", "official_name", "official_name:he", "old_name:he") for n in t.get(k, "").split(";")} - {""}
+        if rank is not None and names:
+            shapes.append((names, rank, e))
+    out = {}
+    for l in locs:
+        if l["region"] != "js" or l["id"] in have:
+            continue
+        p, picked = Point(*to_itm.transform(l["lon"], l["lat"])), []
+        for name in OSM_NAMES.get(l["he"], [l["he"]]):
+            c = [(rank, osm_geom(e)) for names, rank, e in shapes if heb(name) in names]
+            limit = 3000 if len(OSM_NAMES.get(l["he"], [])) > 1 else 600     # metres from the CBS point
+            c = [(rank, g.distance(p) > 100, -g.area, g) for rank, g in c if not g.is_empty and g.distance(p) < limit]
+            if c:
+                # far municipal scraps lose to a built-up area that is on the point
+                picked.append(min(c, key=lambda x: (x[1], x[0], x[2]))[3])
+        if picked:
+            out[l["id"]] = unary_union(picked).simplify(15)
     return out
 
 
@@ -148,7 +203,8 @@ if __name__ == "__main__":
     json.dump(locs, open("data/localities.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     json.dump(m, open("data/map.json", "w", encoding="utf-8"), separators=(",", ":"))
     areas = build_areas(locs)
-    assert len(areas) == 1057, len(areas)
+    assert sum(not a["properties"] for a in areas) == 1057
+    print("OpenStreetMap borders:", sum("osm" in a["properties"] for a in areas))
     json.dump(areas, open("data/areas.json", "w", encoding="utf-8"), separators=(",", ":"))
     from collections import Counter
     print(len(locs), Counter(l["kind"] for l in locs))
