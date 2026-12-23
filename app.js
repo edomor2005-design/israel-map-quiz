@@ -22,6 +22,7 @@ const KINDS = [
   ['community', 'יישובים קהילתיים', 'Community settlements'],
   ['village', 'כפרים ויישובים אחרים', 'Villages & other'],
 ];
+const ON_DOT_PX = 7;                                            // this close to a dot beats the border it lies in
 const PICK_PX = { mouse: 14, touch: 22 };                        // nearest-dot click radius, screen px
 const DOT_R = 3.2, TARGET_R = 6;
 
@@ -32,7 +33,7 @@ const S = { regions: new Set(saved.regions || []), kinds: new Set(saved.kinds ||
 let mode = saved.mode || 'pin';
 let quiz = null, quizIds = null, startedAt = 0, timerId = 0, finalMs = 0, reviewing = false;
 
-const [map, locs] = await Promise.all([fetch('data/map.json').then(r => r.json()), fetch('data/localities.json').then(r => r.json())]);
+const [map, locs, areas] = await Promise.all(['map', 'localities', 'areas'].map(f => fetch(`data/${f}.json`).then(r => r.json())));
 const byId = new Map(locs.map(l => [l.id, l]));
 if (!saved.regions) map.regions.forEach(r => S.regions.add(r.properties.id));
 const nameOf = l => l[lang];
@@ -41,7 +42,7 @@ const $ = id => document.getElementById(id);
 
 // ---------- map ----------
 const svg = d3.select('#map'), world = d3.select('#world');
-const projection = d3.geoMercator();
+const projection = d3.geoMercator().precision(0);
 const path = d3.geoPath(projection);
 const regionFC = { type: 'FeatureCollection', features: map.regions };
 let K = 1;                                                      // current zoom scale
@@ -49,13 +50,14 @@ let K = 1;                                                      // current zoom 
 const regionSel = d3.select('#regions').selectAll('path').data(map.regions).join('path');
 const neighbourSel = d3.select('#neighbours').selectAll('path').data(map.neighbours).join('path');
 const lakeSel = d3.select('#lakes').selectAll('path').data(map.lakes).join('path');
+const areaSel = d3.select('#areas').selectAll('path').data(areas).join('path');
 const dotSel = d3.select('#dots').selectAll('circle').data(locs).join('circle');
 
 function layout() {
   const w = innerWidth, h = innerHeight, pad = 20;
   const left = $('menu').hidden || w < 700 ? pad : 340;  // keep the map clear of the menu
   projection.fitExtent([[lang === 'he' ? pad : left, pad + 40], [lang === 'he' ? w - left : w - pad, h - pad]], regionFC);
-  regionSel.attr('d', path); neighbourSel.attr('d', path); lakeSel.attr('d', path);
+  regionSel.attr('d', path); neighbourSel.attr('d', path); lakeSel.attr('d', path); areaSel.attr('d', path);
   locs.forEach(l => { [l.x, l.y] = projection([l.lon, l.lat]); });
   dotSel.attr('cx', d => d.x).attr('cy', d => d.y);
   zoom.extent([[0, 0], [w, h]]).translateExtent([[-w, -h], [2 * w, 2 * h]]);
@@ -139,7 +141,7 @@ function applyLang() {
 function paint() {
   regionSel.classed('off', d => !S.regions.has(d.properties.id));
   const inReview = reviewing && quizIds ? new Set(quizIds) : null;
-  dotSel.attr('class', d => {
+  const stateOf = d => {
     if (!active(d) || (inReview && !inReview.has(d.id))) return 'off';
     if (!quiz) return '';
     const cur = Q.current(quiz);
@@ -147,7 +149,9 @@ function paint() {
     const m = quiz.misses[d.id] || 0;
     if (!quiz.answered.has(d.id) || mode === 'hard') return '';          // hard: answers don't stay shown
     return 'm' + Math.min(m, 3);
-  });
+  };
+  dotSel.attr('class', stateOf);
+  areaSel.attr('class', a => stateOf(byId.get(a.id)));
   // stacking: greyed-out dots at the bottom, then plain, then answered / target
   dotSel.filter(function () { return !this.classList.contains('off'); }).raise();
   dotSel.filter(function () { return this.classList.length && !this.classList.contains('off'); }).raise();
@@ -186,6 +190,7 @@ function flash(l) {
 }
 
 // ---------- picking ----------
+// A click right on a dot picks it; else the place whose border it is in; else the nearest dot in reach.
 function nearest(ev, candidates) {
   const [mx, my] = d3.pointer(ev, svg.node());
   const tr = d3.zoomTransform(svg.node());
@@ -195,7 +200,10 @@ function nearest(ev, candidates) {
     const dx = tr.applyX(l.x) - mx, dy = tr.applyY(l.y) - my, d = dx * dx + dy * dy;
     if (d <= bd) { bd = d; best = l; }
   }
-  return best;
+  if (best && bd <= ON_DOT_PX * ON_DOT_PX) return best;
+  const area = document.elementsFromPoint(ev.clientX, ev.clientY).find(el => el.parentNode?.id === 'areas');
+  const inside = area && byId.get(area.__data__.id);
+  return inside && candidates.includes(inside) ? inside : best;
 }
 
 svg.on('click', ev => {

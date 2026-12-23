@@ -9,6 +9,15 @@ html, body { margin: 0; height: 100%; overflow: hidden; font: 15px system-ui, "S
 #lakes path { fill: var(--sea); stroke: #8fb4c9; }
 #map path { vector-effect: non-scaling-stroke; stroke-width: .8; }
 
+#areas path { fill: #dbe5cf; stroke: #75836a; }
+#areas path.off { fill: #cfcfcf; stroke: #b4b4b4; }
+#areas path.m0 { fill: #ffffff; }
+#areas path.m1 { fill: #f6d04d; }
+#areas path.m2 { fill: #e8922a; }
+#areas path.m3 { fill: #d23b3b; }
+#areas path.target { fill: #b77fc6; }
+#areas path.blink { animation: blink .8s steps(1) infinite; }
+
 /* dots: own palette, Seterra's meaning (0 / 1 / 2 / 3+ misses) */
 #dots circle { fill: #2f5d8a; stroke: #fff; }
 #dots circle.off { fill: #a9a9a9; stroke: none; }

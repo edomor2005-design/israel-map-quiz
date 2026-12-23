@@ -1,12 +1,15 @@
-"""Build data/localities.json and data/map.json from the files in raw/.
+"""Build data/localities.json, data/map.json and data/areas.json from the files in raw/.
 
 Run: .venv/Scripts/python build_data.py
 Sources: CBS bycode2025.xlsx, geoBoundaries ISR ADM1 (© OpenStreetMap contributors, ODbL),
+Ministry of Transport accid_muni.zip (locality borders, data.gov.il accidents_municipal; download it in a browser),
 Natural Earth 10m countries / disputed areas / lakes (public domain).
 """
 import json
 import re
 import openpyxl
+import shapefile
+import shapely
 from pyproj import Transformer
 from shapely.geometry import shape, mapping, box, Point, MultiPolygon
 from shapely.geometry.polygon import orient
@@ -93,12 +96,20 @@ def build_map(locs):
     print(f"dots outside their district shape, patched: {moved}")
 
     land = unary_union(list(regions.values()))
+
+    def close_gap(g, width):
+        """Grow a neighbour over the thin strip left between its source's border and ours."""
+        gap = unary_union([g, land]).buffer(width).buffer(-width)
+        return unary_union([g, gap.intersection(g.buffer(2 * width)).intersection(box(33, 29, 37, 34).difference(box(34.91, 29, 35.1, 29.57)))]).difference(land)
+
     neighbours = []
     for f in load("raw/ne_10m_admin_0_countries.geojson"):
         g = shape(f["geometry"]).buffer(0).intersection(BBOX).difference(land)
         if not g.is_empty and f["properties"]["ADMIN"] != "Israel":
+            if g.distance(land) < 0.05:
+                g = close_gap(g, 0.03)            # box above keeps the Gulf of Eilat open
             neighbours.append(feat(g, name=f["properties"]["NAME"]))
-    gaza = disputed["Gaza"].difference(land)
+    gaza = close_gap(disputed["Gaza"].difference(land), 0.025)
     neighbours.append(feat(gaza, name="Gaza"))
     lakes = [feat(shape(f["geometry"]).intersection(BBOX), name=f["properties"]["name"])
              for f in load("raw/ne_10m_lakes.geojson")
@@ -106,6 +117,26 @@ def build_map(locs):
     return {"bbox": BBOX.bounds,
             "regions": [feat(regions[k], id=v[0], he=v[1], en=v[2]) for k, v in DISTRICTS.items()],
             "neighbours": neighbours, "lakes": lakes}
+
+
+def build_areas(locs):
+    """Official border of each locality that has one, as GeoJSON features with the CBS code as id."""
+    ids, codes, geoms = {l["id"] for l in locs}, [], []
+    for sr in shapefile.Reader("raw/accid_muni.zip").iterShapeRecords():
+        codes.append(int(sr.record["CITYCODE"]))
+        geoms.append(shapely.make_valid(shape(sr.shape.__geo_interface__)))
+    parts = {}
+    for c, g in zip(codes, shapely.coverage_simplify(geoms, 40)):   # 40 m; shared borders stay shared
+        if c in ids:
+            parts.setdefault(c, []).append(g)
+    out = []
+    for c, gs in parts.items():
+        g = shapely.transform(unary_union(gs), lambda x, y: itm.transform(x, y), interleaved=False)
+        polys = [orient(p, -1.0) for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon"]
+        ring = lambda r: [[round(x, 4), round(y, 4)] for x, y in r.coords]
+        out.append({"type": "Feature", "id": c, "geometry": {"type": "MultiPolygon", "coordinates":
+                    [[ring(p.exterior), *map(ring, p.interiors)] for p in polys]}})
+    return out
 
 
 if __name__ == "__main__":
@@ -116,5 +147,8 @@ if __name__ == "__main__":
     m = build_map(locs)
     json.dump(locs, open("data/localities.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     json.dump(m, open("data/map.json", "w", encoding="utf-8"), separators=(",", ":"))
+    areas = build_areas(locs)
+    assert len(areas) == 1057, len(areas)
+    json.dump(areas, open("data/areas.json", "w", encoding="utf-8"), separators=(",", ":"))
     from collections import Counter
     print(len(locs), Counter(l["kind"] for l in locs))
