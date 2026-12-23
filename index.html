@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Israel Localities Map Quiz</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg id="map">
+  <g id="world">
+    <g id="neighbours"></g><g id="regions"></g><g id="lakes"></g><g id="dots"></g><g id="labels"></g>
+  </g>
+</svg>
+
+<div id="menu" class="panel">
+  <h1 data-t="title"></h1>
+  <div class="row">
+    <button id="lang" class="small"></button>
+  </div>
+  <label class="row"><span data-t="mode"></span>
+    <select id="mode">
+      <option value="pin"></option><option value="hard"></option><option value="type"></option><option value="learn"></option>
+    </select>
+  </label>
+  <fieldset><legend data-t="regions"></legend>
+    <div class="row"><button class="small" data-all="regions" data-t="all"></button><button class="small" data-none="regions" data-t="none"></button></div>
+    <div id="regions-list"></div>
+  </fieldset>
+  <fieldset><legend data-t="kinds"></legend>
+    <div class="row"><button class="small" data-all="kinds" data-t="all"></button><button class="small" data-none="kinds" data-t="none"></button></div>
+    <div id="kinds-list"></div>
+  </fieldset>
+  <label id="names-row" class="row"><input type="checkbox" id="show-names"> <span data-t="showNames"></span></label>
+  <p id="best"></p>
+  <button id="start" class="big"></button>
+  <p class="credit">Data: CBS 2025 · Map: Natural Earth, geoBoundaries © OpenStreetMap contributors</p>
+</div>
+
+<div id="hud" hidden>
+  <span id="progress"></span>
+  <strong id="prompt"></strong>
+  <button id="skip" class="small" title="Alt+S" data-t="skip"></button>
+  <span id="timer">00:00</span>
+  <button id="quit" class="small" title="Esc">✕</button>
+</div>
+
+<form id="typebox" hidden autocomplete="off">
+  <input id="typein" spellcheck="false">
+  <button data-t="submit"></button>
+  <div id="typehint"></div>
+</form>
+
+<div id="tip" hidden></div>
+
+<div id="zoom">
+  <button id="zin">+</button><button id="zout">−</button><button id="zreset">⟲</button>
+</div>
+
+<div id="end" class="panel" hidden>
+  <h2 data-t="welldone"></h2>
+  <table>
+    <tr><th data-t="score"></th><td id="e-score"></td></tr>
+    <tr><th data-t="time"></th><td id="e-time"></td></tr>
+    <tr><th data-t="game"></th><td id="e-game"></td></tr>
+    <tr><th data-t="mode"></th><td id="e-mode"></td></tr>
+    <tr><th data-t="date"></th><td id="e-date"></td></tr>
+  </table>
+  <p id="e-best"></p>
+  <button id="again" class="big" data-t="again"></button>
+  <button id="review" class="big" data-t="review"></button>
+  <button id="tomenu" class="small" data-t="menu"></button>
+</div>
+
+<script src="vendor/d3.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

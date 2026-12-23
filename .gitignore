@@ -1,0 +1,6 @@
+.venv/
+raw/
+research_notes/
+reports/
+PLAN.md
+__pycache__/
